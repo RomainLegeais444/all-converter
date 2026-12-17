@@ -37,4 +37,5 @@ Swift 6.4 en mode langage 5, macOS 14+, SwiftPM sans Xcode. Outils externes (Hom
 7. VideoToolbox dépasse le débit demandé : débit x0,87 + `-maxrate`.
 
 ## Liens
-Icône de l'app : à faire dans le studio visuels (skill `visuel-html` + méthode `logo-design`), puis `assets/AppIcon.icns`.
+1. Dépôt public MIT : https://github.com/RomainLegeais444/all-converter (commits avec l'adresse noreply GitHub, jamais l'e-mail perso ; `00-PLAN.md` hors dépôt).
+2. Icône : studio visuels, projet `icone-all-converter` (dessin maître `ressources/ac-a.svg`, version `-petit` pour 16 et 32 px) ; après retouche, refaire l'iconset puis copier vers `assets/AppIcon.icns`.

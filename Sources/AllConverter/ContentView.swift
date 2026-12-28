@@ -17,6 +17,10 @@ struct ContentView: View {
             if model.jobs.isEmpty {
                 DropZone(isTargeted: isTargeted)
             } else {
+                if model.jobs.count > 1 {
+                    BulkBar()
+                    Divider()
+                }
                 List {
                     ForEach(model.jobs) { job in
                         JobRow(job: job)
@@ -48,16 +52,15 @@ struct ContentView: View {
             ToolbarItemGroup {
                 Button { model.openFiles() } label: { Label("Ajouter", systemImage: "plus") }
                     .help("Ajouter des fichiers ou dossiers")
-                Picker("Qualité", selection: $model.quality) {
-                    ForEach(Quality.allCases) { Text($0.rawValue).tag($0) }
+                Menu {
+                    Button("Nettoyer : retirer les conversions terminées") { model.clearFinished() }
+                        .disabled(model.isRunning)
+                    Button("Tout retirer") { model.jobs.removeAll() }
+                        .disabled(model.isRunning || model.jobs.isEmpty)
+                } label: {
+                    Label("Plus", systemImage: "ellipsis.circle")
                 }
-                .pickerStyle(.segmented)
-                .help("Maximale : fidèle, plus lourd. Compacte : plus léger.")
-                Button { model.clearFinished() } label: { Label("Nettoyer", systemImage: "checkmark.circle") }
-                    .help("Retirer les conversions terminées")
-                    .disabled(model.isRunning)
-                Button { model.jobs.removeAll() } label: { Label("Tout retirer", systemImage: "trash") }
-                    .disabled(model.isRunning || model.jobs.isEmpty)
+                .help("Nettoyer la liste ou tout retirer")
             }
         }
         .frame(minWidth: 760, minHeight: 480)
@@ -195,29 +198,50 @@ struct StatusView: View {
     }
 }
 
-struct BottomBar: View {
+/// Format commun à toute la liste, affiché au-dessus des fichiers quand il y en a plus d'un.
+struct BulkBar: View {
     @EnvironmentObject var model: AppModel
     @State private var bulk: OutputFormat? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            if model.jobs.count > 1 {
-                Text("Tout en")
-                FormatMenu(formats: model.commonFormats, selection: $bulk)
-                    .onChange(of: bulk) { _, f in if let f { model.applyToAll(f) } }
-                    .disabled(model.isRunning)
-            }
+            Text("Tout en").font(.callout)
+            FormatMenu(formats: model.commonFormats, selection: $bulk)
+                .onChange(of: bulk) { _, f in if let f { model.applyToAll(f) } }
+                .disabled(model.isRunning)
+            Spacer()
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+}
+
+struct BottomBar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
             Button {
                 model.chooseFolder()
             } label: {
                 Label(model.outputFolder?.lastPathComponent ?? "À côté de l'original", systemImage: "folder")
+                    .lineLimit(1)
             }
             .help("Dossier de sortie")
             if model.outputFolder != nil {
                 Button { model.outputFolder = nil } label: { Image(systemName: "arrow.uturn.backward") }
                     .buttonStyle(.borderless).help("Revenir à : à côté de l'original")
             }
-            Toggle("Ouvrir le Finder à la fin", isOn: $model.revealWhenDone).toggleStyle(.checkbox)
+            Picker("Qualité", selection: $model.quality) {
+                ForEach(Quality.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 240)
+            .disabled(model.isRunning)
+            .help("Maximale : fidèle, plus lourd. Compacte : plus léger.")
+            Toggle("Ouvrir le Finder", isOn: $model.revealWhenDone).toggleStyle(.checkbox)
+                .help("Ouvrir le Finder à la fin de la conversion")
             Spacer()
             if model.isRunning {
                 Button(role: .cancel) { model.stop() } label: { Label("Arrêter", systemImage: "stop.fill") }

@@ -38,4 +38,4 @@ Swift 6.4 en mode langage 5, macOS 14+, SwiftPM sans Xcode. Outils externes (Hom
 
 ## Liens
 1. Dépôt public MIT : https://github.com/RomainLegeais444/all-converter (commits avec l'adresse noreply GitHub, jamais l'e-mail perso ; `00-PLAN.md` hors dépôt).
-2. Icône : studio visuels, projet `logo-all-converter` (`finaliser.py` refait `AppIcon.icns` ; maîtres `ressources/poupees.svg` et `poupees-petit.svg`). `assets/AppIcon.icon` compilé par `xcrun actool` donne `assets/Assets.car` : sans lui, macOS repeint le fond en noir en mode icônes sombres.
+2. Icône : studio visuels, projet `logo-all-converter` (`finaliser.py` refait `AppIcon.icns` ; maîtres `ressources/poupees.svg` et `poupees-petit.svg`, ce dernier ne sert que dans `AppIcon.icns`, pas sur les macOS récents). `assets/AppIcon.icon` compilé par `xcrun actool` donne `assets/Assets.car` : sans lui, macOS repeint le fond en noir en mode icônes sombres.

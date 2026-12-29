@@ -240,7 +240,7 @@ struct BottomBar: View {
             .frame(width: 240)
             .disabled(model.isRunning)
             .help("Maximale : fidèle, plus lourd. Compacte : plus léger.")
-            Toggle("Ouvrir le Finder", isOn: $model.revealWhenDone).toggleStyle(.checkbox)
+            Toggle("Ouvrir le Finder", isOn: $model.revealWhenDone).toggleStyle(.checkbox).fixedSize()
                 .help("Ouvrir le Finder à la fin de la conversion")
             Spacer()
             if model.isRunning {
@@ -264,36 +264,52 @@ struct VideoOptionsBar: View {
     @State private var targetText = ""
 
     var body: some View {
-        HStack(spacing: 14) {
-            Label("Compression vidéo", systemImage: "film.stack").font(.callout.weight(.semibold))
-            Picker("Résolution", selection: $model.video.maxHeight) {
-                Text("Originale").tag(Int?.none)
-                ForEach([2160, 1440, 1080, 720, 540, 480, 360], id: \.self) { Text("\($0)p").tag(Int?.some($0)) }
+        // Une ligne si la fenêtre est assez large, deux sinon : aucun libellé ne se casse.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { title; sizeControls; toggles }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 14) { title; toggles }
+                HStack(spacing: 14) { sizeControls }
             }
-            .frame(width: 170)
-            Picker("Images/s", selection: $model.video.fps) {
-                Text("Origine").tag(Int?.none)
-                ForEach([60, 30, 25, 24, 15], id: \.self) { Text("\($0)").tag(Int?.some($0)) }
-            }
-            .frame(width: 130)
-            HStack(spacing: 4) {
-                Text("Poids visé")
-                TextField("auto", text: $targetText)
-                    .frame(width: 56)
-                    .multilineTextAlignment(.trailing)
-                    .onChange(of: targetText) { _, t in
-                        model.video.targetMB = Double(t.replacingOccurrences(of: ",", with: "."))
-                    }
-                Text("Mo")
-            }
-            .help("Vide : qualité constante. Un nombre : la vidéo vise ce poids (deux passes en H.264).")
-            Toggle("Sans le son", isOn: $model.video.removeAudio).toggleStyle(.checkbox)
-            Toggle("Rapide (puce Apple)", isOn: $model.video.hardware).toggleStyle(.checkbox)
-                .help("Encodage matériel VideoToolbox : 5 à 10 fois plus rapide, fichier un peu plus lourd.")
-            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: targetText) { _, t in
+            model.video.targetMB = Double(t.replacingOccurrences(of: ",", with: "."))
         }
         .disabled(model.isRunning)
         .controlSize(.small)
         .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private var title: some View {
+        Label("Compression vidéo", systemImage: "film.stack").font(.callout.weight(.semibold)).fixedSize()
+    }
+
+    @ViewBuilder private var sizeControls: some View {
+        Picker("Résolution", selection: $model.video.maxHeight) {
+            Text("Originale").tag(Int?.none)
+            ForEach([2160, 1440, 1080, 720, 540, 480, 360], id: \.self) { Text("\($0)p").tag(Int?.some($0)) }
+        }
+        .frame(width: 170)
+        Picker("Images/s", selection: $model.video.fps) {
+            Text("Origine").tag(Int?.none)
+            ForEach([60, 30, 25, 24, 15], id: \.self) { Text("\($0)").tag(Int?.some($0)) }
+        }
+        .frame(width: 130)
+        HStack(spacing: 4) {
+            Text("Poids visé")
+            TextField("auto", text: $targetText)
+                .frame(width: 56)
+                .multilineTextAlignment(.trailing)
+            Text("Mo")
+        }
+        .fixedSize()
+        .help("Vide : qualité constante. Un nombre : la vidéo vise ce poids (deux passes en H.264).")
+    }
+
+    @ViewBuilder private var toggles: some View {
+        Toggle("Sans le son", isOn: $model.video.removeAudio).toggleStyle(.checkbox).fixedSize()
+        Toggle("Rapide (puce Apple)", isOn: $model.video.hardware).toggleStyle(.checkbox).fixedSize()
+            .help("Encodage matériel VideoToolbox : 5 à 10 fois plus rapide, fichier un peu plus lourd.")
     }
 }

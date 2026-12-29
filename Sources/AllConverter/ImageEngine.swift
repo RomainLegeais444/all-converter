@@ -5,16 +5,18 @@ import UniformTypeIdentifiers
 import PDFKit
 import Vision
 import AppKit
+import Accelerate
 
 /// Images (ImageIO natif, RAW compris), WebP (cwebp), pages de PDF en images, OCR (Vision).
 enum ImageEngine {
 
     // MARK: Image -> image
     static func convert(_ input: URL, to output: URL, ext: String, quality: Quality) throws {
-        if input.pathExtension.lowercased() == "svg" {
-            try write(try rasterizeSVG(input, quality: quality), to: output, ext: ext, quality: quality)
-            return
-        }
+        try write(try load(input, quality: quality), to: output, ext: ext, quality: quality)
+    }
+
+    static func load(_ input: URL, quality: Quality) throws -> CGImage {
+        if input.pathExtension.lowercased() == "svg" { return try rasterizeSVG(input, quality: quality) }
         guard let src = CGImageSourceCreateWithURL(input as CFURL, nil) else {
             throw ConversionError("Image illisible")
         }
@@ -32,7 +34,7 @@ enum ImageEngine {
                 ?? CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             throw ConversionError("Impossible de décoder l'image")
         }
-        try write(image, to: output, ext: ext, quality: quality)
+        return image
     }
 
     static func write(_ source: CGImage, to output: URL, ext: String, quality: Quality) throws {
@@ -71,15 +73,36 @@ enum ImageEngine {
         }
         let tmp = try Paths.tempDir()
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let png = tmp.appendingPathComponent("in.png")
-        try write(image, to: png, ext: "png", quality: .high)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cwebp)
+        // PAM : pixels bruts avec transparence, le seul format lu par le cwebp embarqué (sans libpng).
+        let pam = tmp.appendingPathComponent("in.pam")
+        let head = "P7\nWIDTH \(image.width)\nHEIGHT \(image.height)\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+        try (Data(head.utf8) + Data(rgba(image, width: image.width, height: image.height))).write(to: pam)
         let qv = quality == .high ? "95" : (quality == .balanced ? "82" : "70")
-        p.arguments = ["-quiet", "-mt", "-q", qv, png.path, "-o", output.path]
+        try runTool(cwebp, ["-quiet", "-mt", "-q", qv, pam.path, "-o", output.path], name: "cwebp")
+    }
+
+    static func runTool(_ exe: String, _ args: [String], name: String) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = args
         try p.run()
         p.waitUntilExit()
-        if p.terminationStatus != 0 { throw ConversionError("cwebp a échoué") }
+        if p.terminationStatus != 0 { throw ConversionError("\(name) a échoué") }
+    }
+
+    /// Pixels RVBA 8 bits en sRGB, transparence non prémultipliée.
+    static func rgba(_ image: CGImage, width: Int, height: Int) throws -> [UInt8] {
+        var px = [UInt8](repeating: 0, count: width * height * 4)
+        let ok = px.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var buffer = vImage_Buffer(data: raw.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
+            return vImageUnpremultiplyData_RGBA8888(&buffer, &buffer, vImage_Flags(kvImageNoFlags)) == kvImageNoError
+        }
+        guard ok else { throw ConversionError("Image trop grande pour la mémoire") }
+        return px
     }
 
     /// Jeu d'icônes complet (16 à 1024 px) assemblé par iconutil, l'outil d'Apple.
@@ -159,9 +182,7 @@ enum ImageEngine {
         var target = output
         var folder: URL? = nil
         if count > 1 {
-            let f = output.deletingPathExtension()
-            try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
-            folder = f
+            folder = try Paths.newFolder(output.deletingPathExtension())
         }
         for i in 0..<count {
             guard let page = doc.page(at: i) else { continue }

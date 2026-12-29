@@ -2,6 +2,7 @@ import AppKit
 
 /// Point d'entrée : interface par défaut, ou mode ligne de commande pour tester / automatiser.
 /// Usage : AllConverter --convert <fichier> <id-format> [dossier-sortie] [maximale|équilibrée|compacte]
+///         AllConverter --merge <dossier-sortie> <pdf> <pdf>…
 @main
 enum EntryPoint {
     static func main() {
@@ -12,6 +13,17 @@ enum EntryPoint {
                     print("\(kind.rawValue): " + Formats.outputs(for: kind).map(\.id).joined(separator: " "))
                 }
                 exit(0)
+            }
+            if args.count >= 5, args[1] == "--merge" {
+                do {
+                    let output = Paths.uniqueOutput(for: URL(fileURLWithPath: "PDF fusionné.pdf"), ext: "pdf", in: URL(fileURLWithPath: args[2]))
+                    try PDFEngine.merge(args.dropFirst(3).map { try PDFEngine.open(URL(fileURLWithPath: $0)) }, to: output)
+                    print("OK \(output.path)")
+                    exit(0)
+                } catch {
+                    FileHandle.standardError.write(Data("ERREUR \(error.localizedDescription)\n".utf8))
+                    exit(1)
+                }
             }
             AllConverterApp.main()
             return

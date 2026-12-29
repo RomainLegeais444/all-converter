@@ -10,6 +10,8 @@ enum Tools {
     /// Cherche un outil : d'abord dans l'app (Contents/Resources/bin), puis Homebrew, puis système.
     static func find(_ name: String) -> String? {
         var candidates: [String] = []
+        // Essais : ALLCONVERTER_OUTILS=outils/bin fait passer les outils embarqués avant ceux du Mac.
+        if let dir = ProcessInfo.processInfo.environment["ALLCONVERTER_OUTILS"] { candidates.append("\(dir)/\(name)") }
         if let res = Bundle.main.resourcePath { candidates.append("\(res)/bin/\(name)") }
         candidates += ["/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)", "/usr/bin/\(name)", "/bin/\(name)"]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -112,6 +114,18 @@ enum Paths {
             candidate = folder.appendingPathComponent("\(base) (\(n)).\(ext)")
             n += 1
         }
+        return candidate
+    }
+
+    /// Crée un dossier neuf : "nom", sinon "nom (1)"… Jamais d'écriture dans un dossier existant.
+    static func newFolder(_ wanted: URL) throws -> URL {
+        var candidate = wanted
+        var n = 1
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = wanted.deletingLastPathComponent().appendingPathComponent("\(wanted.lastPathComponent) (\(n))")
+            n += 1
+        }
+        try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
         return candidate
     }
 

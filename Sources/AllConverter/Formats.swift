@@ -47,7 +47,7 @@ enum FormatGroup: String, CaseIterable {
     case archive = "Archive"
 }
 
-/// Un format de sortie. L'id porte le moteur : "vid.", "aud.", "img.", "frame.", "ocr.", "doc.", "data.", "sub.", "arc.".
+/// Un format de sortie. L'id porte le moteur : "vid.", "aud.", "img.", "frame.", "ocr.", "doc.", "data.", "sub.", "arc.", "page.", "vec.", "book.".
 struct OutputFormat: Identifiable, Hashable {
     let id: String
     let ext: String
@@ -61,7 +61,8 @@ enum Formats {
     static let videoExt: Set<String> = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "m2v", "ts", "mts", "m2ts", "3gp", "3g2", "ogv", "vob", "asf", "rm", "rmvb", "divx", "f4v", "mxf", "dv", "y4m", "hevc", "h264", "h265"]
     static let audioExt: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "aifc", "flac", "alac", "ogg", "oga", "opus", "wma", "ac3", "eac3", "dts", "caf", "mka", "amr", "ape", "wv", "tta", "mp2", "mpc", "au", "snd", "spx", "m4b", "m4r", "mid", "ra", "dsf", "w64"]
     static let documentExt: Set<String> = ["txt", "text", "rtf", "rtfd", "doc", "docx", "odt", "html", "htm", "xhtml", "webarchive", "md", "markdown", "wordml", "log", "pages",
-                                               "tex", "latex", "rst", "org", "epub", "ipynb", "textile", "fb2", "typ", "wiki"]
+                                               "tex", "latex", "rst", "org", "epub", "ipynb", "textile", "fb2", "typ", "wiki",
+                                               "mobi", "azw", "azw3", "prc"]
     static let presentationExt: Set<String> = ["pptx", "ppt", "pps", "ppsx", "pot", "potx", "odp", "key"]
     static let spreadsheetExt: Set<String> = ["xls", "xlsm", "xlsb", "ods", "fods", "numbers"]
     static let dataExt: Set<String> = ["json", "plist", "csv", "tsv", "xlsx"]
@@ -249,6 +250,15 @@ enum Formats {
         .init(id: "lo.html", ext: "html", label: "HTML", group: .document),
     ]
 
+    static let pdfPages = OutputFormat(id: "page.pdf", ext: "pdf", label: "PDF (un fichier par page)", group: .document)
+    static let vector = OutputFormat(id: "vec.svg", ext: "svg", label: "SVG (logo, dessin)", group: .image)
+    static let kindle: [OutputFormat] = [
+        .init(id: "book.azw3", ext: "azw3", label: "Kindle (AZW3)", group: .document),
+        .init(id: "book.mobi", ext: "mobi", label: "Kindle ancien (MOBI)", group: .document),
+    ]
+
+    static let hasPotrace = VectorEngine.potrace != nil
+    static let hasCalibre = BookEngine.ebookConvert != nil
     static let hasPandoc = PandocEngine.pandoc != nil
     static let hasOffice = OfficeEngine.soffice != nil
 
@@ -283,10 +293,10 @@ enum Formats {
         switch kind {
         case .video: return video + audio + frames + archives
         case .audio: return audio + archives
-        case .animatedGIF: return image + video.filter { $0.id != "vid.gif" } + [ocr] + archives
-        case .image: return image + [ocr] + archives
-        case .pdf: return documents.filter { $0.id != "doc.pdf" } + (hasPandoc ? pandocDocs : []) + image.filter { $0.ext != "pdf" } + archives
-        case .document: return documents + (hasPandoc ? pandocDocs : []) + archives
+        case .animatedGIF: return image + (hasPotrace ? [vector] : []) + video.filter { $0.id != "vid.gif" } + [ocr] + archives
+        case .image: return image + (hasPotrace ? [vector] : []) + [ocr] + archives
+        case .pdf: return [pdfPages] + documents.filter { $0.id != "doc.pdf" } + (hasPandoc ? pandocDocs : []) + (hasCalibre ? kindle : []) + image.filter { $0.ext != "pdf" } + archives
+        case .document: return documents + (hasPandoc ? pandocDocs : []) + (hasCalibre ? kindle : []) + archives
         case .presentation: return (hasOffice ? presentationOut : []) + archives
         case .spreadsheet: return (hasOffice ? spreadsheetOut + data.filter { $0.id != "data.xlsx" } : []) + archives
         case .data: return data + (hasOffice ? spreadsheetOut.filter { $0.id != "lo.xlsx" } : []) + archives
@@ -296,8 +306,19 @@ enum Formats {
         }
     }
 
+    /// Sorties d'un fichier précis : comme sa nature, moins ce que les outils présents ne savent pas faire.
+    static func outputs(for url: URL) -> [OutputFormat] {
+        let kind = kind(of: url), ext = url.pathExtension.lowercased()
+        let list = outputs(for: kind)
+        guard kind == .document, !hasPandoc else { return list }
+        // Sans pandoc : un livre Kindle devient un EPUB, les autres formats « texte riche » restent fermés.
+        if BookEngine.kindleExt.contains(ext) { return pandocDocs.filter { $0.id == "pan.epub" } + (hasCalibre ? kindle : []) + archives }
+        if ext == "epub" || ext == "fb2" { return (hasCalibre ? kindle : []) + archives }
+        return PandocEngine.pandocOnly.contains(ext) ? archives : list
+    }
+
     static func all(id: String) -> OutputFormat? {
-        (video + audio + image + frames + documents + pandocDocs + presentationOut + spreadsheetOut + [ocr] + data + subtitles + archives).first { $0.id == id }
+        (video + audio + image + frames + documents + pandocDocs + presentationOut + spreadsheetOut + [ocr, pdfPages, vector] + kindle + data + subtitles + archives).first { $0.id == id }
     }
 }
 

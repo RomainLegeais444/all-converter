@@ -25,6 +25,7 @@ struct ContentView: View {
                     ForEach(model.jobs) { job in
                         JobRow(job: job)
                     }
+                    .onMove { model.move(from: $0, to: $1) }
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
                 .overlay {
@@ -41,9 +42,13 @@ struct ContentView: View {
             BottomBar()
         }
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
-            for p in providers {
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { Task { @MainActor in model.add([url]) } }
+            // Un par un : la liste garde l'ordre des fichiers déposés (il compte pour la fusion de PDF).
+            Task { @MainActor in
+                for p in providers {
+                    let url: URL? = await withCheckedContinuation { c in
+                        _ = p.loadObject(ofClass: URL.self) { url, _ in c.resume(returning: url) }
+                    }
+                    if let url { model.add([url]) }
                 }
             }
             return true
@@ -53,6 +58,9 @@ struct ContentView: View {
                 Button { model.openFiles() } label: { Label("Ajouter", systemImage: "plus") }
                     .help("Ajouter des fichiers ou dossiers")
                 Menu {
+                    Button("Fusionner les PDF de la liste en un seul") { model.mergePDFs() }
+                        .disabled(model.isRunning || model.pdfJobs.count < 2)
+                    Divider()
                     Button("Nettoyer : retirer les conversions terminées") { model.clearFinished() }
                         .disabled(model.isRunning)
                     Button("Tout retirer") { model.jobs.removeAll() }
@@ -60,7 +68,7 @@ struct ContentView: View {
                 } label: {
                     Label("Plus", systemImage: "ellipsis.circle")
                 }
-                .help("Nettoyer la liste ou tout retirer")
+                .help("Fusionner des PDF, nettoyer la liste ou tout retirer")
             }
         }
         .frame(minWidth: 760, minHeight: 480)
@@ -132,7 +140,7 @@ struct JobRow: View {
                     if !job.sizeText.isEmpty { Text("· \(job.sizeText)") }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                StatusView(status: job.status, originalSize: job.byteSize)
+                StatusView(status: job.status, originalSize: job.merged ? 0 : job.byteSize)
             }
             Spacer()
             Image(systemName: "arrow.right").foregroundStyle(.tertiary)

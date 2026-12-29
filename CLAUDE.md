@@ -6,18 +6,18 @@ Règles durables du projet. L'état et la prochaine action vivent dans `00-PLAN.
 App Mac native (SwiftUI) qui convertit et compresse vidéo, audio, image (RAW, SVG compris), PDF, documents, présentations, tableurs, livres numériques, données, sous-titres et archives. Outil perso Liberum Studio, glisser-déposer, file de conversion.
 
 ## Où vit quoi
-1. `Sources/AllConverter/Formats.swift` : catalogue des formats, détection de nature d'entrée, préfixe d'id = moteur (`vid.`, `aud.`, `img.`, `frame.`, `ocr.`, `doc.`, `data.`, `sub.`, `arc.`).
+1. `Sources/AllConverter/Formats.swift` : catalogue des formats, détection de nature d'entrée, préfixe d'id = moteur (`vid.`, `aud.`, `img.`, `frame.`, `ocr.`, `doc.`, `data.`, `sub.`, `arc.`, `page.`, `vec.`, `book.`).
 2. `AppModel.swift` : file de jobs + `Converter.run` (aiguillage nature × moteur).
-3. Moteurs : `MediaEngine` (ffmpeg), `ImageEngine` (ImageIO, cwebp, iconutil, PDFKit, Vision OCR), `DocumentEngine` (AppKit/TextEdit + Markdown maison + PDF par NSPrintOperation), `DataEngine` (JSON, CSV, TSV, plist, YAML, XLSX maison), `ArchiveEngine` (bsdtar), `OfficeEngine.swift` (LibreOffice sans interface + pandoc).
+3. Moteurs : `MediaEngine` (ffmpeg), `ImageEngine` (ImageIO, cwebp, iconutil, PDFKit, Vision OCR), `DocumentEngine` (AppKit/TextEdit + Markdown maison + PDF par NSPrintOperation), `DataEngine` (JSON, CSV, TSV, plist, YAML, XLSX maison), `ArchiveEngine` (bsdtar), `OfficeEngine.swift` (LibreOffice sans interface + pandoc), `PDFEngine` (fusion, découpe), `VectorEngine` (image vers SVG par potrace, une couche par couleur), `BookEngine` (Kindle : lecture par mobitool, écriture par calibre).
 5. `VideoOptions` (MediaEngine) : compression (résolution max, poids visé en deux passes H.264, cadence, sans son, puce Apple VideoToolbox).
 4. `EntryPoint.swift` : interface ou mode ligne de commande de test.
 
 ## Stack
-Swift 6.4 en mode langage 5, macOS 14+, SwiftPM sans Xcode. Outils externes (Homebrew) : ffmpeg/ffprobe, cwebp, pandoc, LibreOffice (cask, `/Applications/LibreOffice.app`) ; formats masqués si l'outil manque. Le reste est natif macOS.
+Swift 6.4 en mode langage 5, macOS 14+, SwiftPM sans Xcode. Outils embarqués dans l'app (`outils/construire.sh`, sources officielles vérifiées, hors git) : ffmpeg/ffprobe, cwebp, potrace, mobitool. Outils externes facultatifs : pandoc, LibreOffice, calibre ; formats masqués si l'outil manque. Le reste est natif macOS.
 
 ## Commandes
-1. Construire et installer dans `~/Applications` : `./build.sh`
-2. Tests automatisés : `swift test` (16 tests, vrais fichiers, ffmpeg, pandoc et LibreOffice compris, environ 80 s)
+1. Construire et installer dans `~/Applications` : `./build.sh` (embarque `outils/bin` ; le refaire : `outils/construire.sh`, reprise possible)
+2. Tests automatisés : `swift test` (21 tests, vrais fichiers) ; avec les outils embarqués : `ALLCONVERTER_OUTILS="$PWD/outils/bin" swift test`
 3. Tester une conversion sans interface : `.build/release/AllConverter --convert <fichier> <id-format> [dossier] [maximale|équilibrée|compacte] [--height 720 --mb 10 --fps 30 --hw --noaudio]`
 4. Lister les formats : `.build/release/AllConverter --list-formats`
 
@@ -35,6 +35,9 @@ Swift 6.4 en mode langage 5, macOS 14+, SwiftPM sans Xcode. Outils externes (Hom
 5. Ligne de commande : `NSApplication.shared.run()`, jamais `dispatchMain()` (l'acteur principal y quitte le fil principal et AppKit plante).
 6. `Shell.run` : fin signalée par l'EOF des deux tuyaux + la fin du processus (DispatchGroup) ; jamais `readDataToEndOfFile` avec un `readabilityHandler` actif (blocage).
 7. VideoToolbox dépasse le débit demandé : débit x0,87 + `-maxrate`.
+8. Le cwebp embarqué ne lit pas le PNG : lui passer du PAM (`ImageEngine.rgba`).
+9. SVG : une couche déborde de peu sous les suivantes (`spread`), jamais « toutes les couleurs suivantes », sinon liseré entre deux formes.
+10. Essai « Mac neuf » : `sandbox-exec` qui interdit `/opt/homebrew`, `/usr/local` et LibreOffice.
 
 ## Liens
 1. Dépôt public MIT : https://github.com/RomainLegeais444/all-converter (commits avec l'adresse noreply GitHub, jamais l'e-mail perso ; `00-PLAN.md` hors dépôt).

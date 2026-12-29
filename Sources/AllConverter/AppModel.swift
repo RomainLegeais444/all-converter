@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import PDFKit
 
 enum JobStatus: Equatable {
     case waiting
@@ -18,12 +19,14 @@ final class Job: ObservableObject, Identifiable {
     let outputs: [OutputFormat]
     @Published var format: OutputFormat?
     @Published var status: JobStatus = .waiting
+    var merged = false   // résultat commun à plusieurs fichiers : pas de comparaison de poids
 
     init(url: URL) {
         self.url = url
         self.kind = Formats.kind(of: url)
-        self.outputs = Formats.outputs(for: kind)
-        self.format = Job.defaultFormat(for: kind, outputs: outputs)
+        self.outputs = Formats.outputs(for: url)
+        let isBook = BookEngine.kindleExt.contains(url.pathExtension.lowercased())
+        self.format = (isBook ? outputs.first { $0.id == "pan.epub" } : nil) ?? Job.defaultFormat(for: kind, outputs: outputs)
     }
 
     static func defaultFormat(for kind: InputKind, outputs: [OutputFormat]) -> OutputFormat? {
@@ -139,6 +142,44 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var pdfJobs: [Job] { jobs.filter { $0.kind == .pdf } }
+
+    /// Réunit les PDF de la liste en un seul, dans l'ordre affiché.
+    func mergePDFs() {
+        let list = pdfJobs
+        guard !isRunning, list.count > 1 else { return }
+        isRunning = true
+        for job in list { job.status = .running(0) }
+        let folder = outputFolder ?? list[0].url.deletingLastPathComponent()
+        let output = Paths.uniqueOutput(for: URL(fileURLWithPath: "PDF fusionné.pdf"), ext: "pdf", in: folder)
+        let urls = list.map(\.url)
+        task = Task { [weak self] in
+            // Le premier PDF qui bloque est désigné sur sa ligne, les autres repassent en attente.
+            let failure: (Int?, String)? = await Task.detached {
+                var docs: [PDFDocument] = []
+                for (i, url) in urls.enumerated() {
+                    do { docs.append(try PDFEngine.open(url)) } catch { return (i, error.localizedDescription) }
+                }
+                do { try PDFEngine.merge(docs, to: output); return nil } catch { return (nil, error.localizedDescription) }
+            }.value
+            for (i, job) in list.enumerated() {
+                if let (bad, message) = failure {
+                    job.status = bad == nil || bad == i ? .failed(message) : .waiting
+                } else {
+                    job.merged = true
+                    job.status = .done(output)
+                }
+            }
+            guard let self else { return }
+            self.isRunning = false
+            if failure == nil, self.revealWhenDone { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+        }
+    }
+
+    func move(from source: IndexSet, to destination: Int) {
+        if !isRunning { jobs.move(fromOffsets: source, toOffset: destination) }
+    }
+
     func stop() { task?.cancel() }
 }
 
@@ -165,7 +206,11 @@ enum Converter {
                 return try await Task.detached {
                     try ImageEngine.renderPDF(input, to: output, ext: ext, quality: quality, progress: progress)
                 }.value
-            case (.pdf, "doc"), (.document, "doc"), (.pdf, "pan"), (.document, "pan"):
+            case (.pdf, "page"):
+                return try await Task.detached { try PDFEngine.split(input, to: output, progress: progress) }.value
+            case (_, "vec"):
+                try await Task.detached { try VectorEngine.convert(input, to: output, quality: quality, progress: progress) }.value
+            case (.pdf, "doc"), (.document, "doc"), (.pdf, "pan"), (.document, "pan"), (.pdf, "book"), (.document, "book"):
                 try await convertDocument(input, to: output, format: format)
             case (.presentation, "lo"), (.spreadsheet, "lo"), (.data, "lo"):
                 try await OfficeEngine.convert(input, to: output, ext: format.ext)
@@ -221,7 +266,26 @@ enum Converter {
         if inExt == "pages" {
             src = try await OfficeEngine.convert(input, filter: "docx", ext: "docx", in: tmp)
         }
+        // Kindle : déplié en EPUB, qui suit ensuite le chemin des autres livres.
+        if BookEngine.kindleExt.contains(inExt) {
+            src = try await BookEngine.toEPUB(input, in: tmp)
+            if target == "epub" {
+                try FileManager.default.moveItem(at: src, to: output)
+                return
+            }
+        }
         let srcExt = src.pathExtension.lowercased()
+
+        if format.engine == "book" {
+            if !BookEngine.calibreReads.contains(srcExt) {
+                let native = !PandocEngine.canRead(src)
+                let step = tmp.appendingPathComponent(native ? "source.docx" : "source.epub")
+                if native { try DocumentEngine.convert(src, to: step, ext: "docx") } else { try await PandocEngine.convert(src, to: step, ext: "epub") }
+                src = step
+            }
+            try await BookEngine.toKindle(src, to: output)
+            return
+        }
 
         if format.engine == "pan" {
             // pandoc ne lit pas tout : on passe d'abord par un DOCX natif.

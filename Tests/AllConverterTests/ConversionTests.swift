@@ -1,5 +1,7 @@
 import XCTest
 import ImageIO
+import PDFKit
+import CoreText
 @testable import AllConverter
 
 final class ConversionTests: XCTestCase {
@@ -38,7 +40,7 @@ final class ConversionTests: XCTestCase {
     }
 
     func testFormatIDsAreUnique() {
-        let all = Formats.video + Formats.audio + Formats.image + Formats.frames + Formats.documents + [Formats.ocr] + Formats.data + Formats.subtitles + Formats.archives
+        let all = Formats.video + Formats.audio + Formats.image + Formats.frames + Formats.documents + Formats.pandocDocs + Formats.kindle + [Formats.ocr, Formats.pdfPages, Formats.vector] + Formats.data + Formats.subtitles + Formats.archives
         XCTAssertEqual(Set(all.map(\.id)).count, all.count)
     }
 
@@ -208,5 +210,84 @@ final class ConversionTests: XCTestCase {
         let ods = dir.appendingPathComponent("t.ods")
         try await OfficeEngine.convert(xls, to: ods, ext: "ods")
         XCTAssertTrue(FileManager.default.fileExists(atPath: ods.path))
+    }
+
+    // MARK: PDF
+    private func makePDF(_ name: String, texts: [String]) throws -> URL {
+        let url = dir.appendingPathComponent(name)
+        var box = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+        for t in texts {
+            ctx.beginPDFPage(nil)
+            ctx.textPosition = CGPoint(x: 40, y: 100)
+            let font = CTFontCreateWithName("Helvetica" as CFString, 24, nil)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: t, attributes: [.init(kCTFontAttributeName as String): font])), ctx)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        return url
+    }
+    private func pages(_ url: URL) -> [String] {
+        let d = PDFDocument(url: url)!
+        return (0..<d.pageCount).map { (d.page(at: $0)?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    func testPDFMergeKeepsOrderAndOriginals() throws {
+        let a = try makePDF("a.pdf", texts: ["un", "deux"]), b = try makePDF("b.pdf", texts: ["trois"])
+        let before = try Data(contentsOf: a)
+        let out = dir.appendingPathComponent("m.pdf")
+        try PDFEngine.merge([PDFEngine.open(b), PDFEngine.open(a)], to: out)
+        XCTAssertEqual(pages(out), ["trois", "un", "deux"])
+        XCTAssertEqual(try Data(contentsOf: a), before)
+    }
+
+    func testPDFSplitUsesNewFolder() throws {
+        let a = try makePDF("a.pdf", texts: ["un", "deux"])
+        let first = try PDFEngine.split(a, to: dir.appendingPathComponent("a (1).pdf")) { _ in }
+        let second = try PDFEngine.split(a, to: dir.appendingPathComponent("a (1).pdf")) { _ in }
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(pages(second.appendingPathComponent("page-002.pdf")), ["deux"])
+        XCTAssertThrowsError(try PDFEngine.split(makePDF("s.pdf", texts: ["seul"]), to: dir.appendingPathComponent("s (1).pdf")) { _ in })
+    }
+
+    @MainActor
+    func testMergeFromListMarksLockedPDF() async throws {
+        let a = try makePDF("a.pdf", texts: ["un"])
+        let locked = dir.appendingPathComponent("verrou.pdf")
+        PDFDocument(url: a)!.write(to: locked, withOptions: [.userPasswordOption: "x", .ownerPasswordOption: "y"])
+        let model = AppModel()
+        model.revealWhenDone = false
+        model.add([a, locked])
+        model.mergePDFs()
+        while model.isRunning { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.jobs[0].status, .waiting)
+        XCTAssertEqual(model.jobs[1].status, .failed("PDF protégé par mot de passe"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("PDF fusionné.pdf").path))
+    }
+
+    // MARK: Vectorisation et WebP
+    func testVectorizeKeepsColorsAndTransparency() throws {
+        guard Formats.hasPotrace else { throw XCTSkip("potrace absent") }
+        let svg = try write("l.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\"><circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"#e02020\"/><rect x=\"110\" y=\"10\" width=\"80\" height=\"80\" fill=\"#2040c0\"/></svg>")
+        let png = dir.appendingPathComponent("l.png"), out = dir.appendingPathComponent("v.svg"), back = dir.appendingPathComponent("b.png")
+        try ImageEngine.convert(svg, to: png, ext: "png", quality: .small)
+        try VectorEngine.convert(png, to: out, quality: .balanced) { _ in }
+        XCTAssertEqual(try String(contentsOf: out, encoding: .utf8).components(separatedBy: "<g ").count - 1, 2)
+        try ImageEngine.convert(out, to: back, ext: "png", quality: .small)
+        let px = try ImageEngine.rgba(ImageEngine.load(back, quality: .small), width: 200, height: 100)
+        func at(_ x: Int, _ y: Int) -> [Int] { (0..<4).map { Int(px[(y * 200 + x) * 4 + $0]) } }
+        for (found, wanted) in [(at(50, 50), [224, 32, 32, 255]), (at(150, 50), [32, 64, 192, 255])] {
+            for (f, w) in zip(found, wanted) { XCTAssertLessThan(abs(f - w), 8, "\(found)") }
+        }
+        XCTAssertEqual(at(100, 5)[3], 0)
+    }
+
+    func testWebPKeepsTransparency() throws {
+        guard Tools.find("cwebp") != nil else { throw XCTSkip("cwebp absent") }
+        let out = dir.appendingPathComponent("p.webp")
+        try ImageEngine.convert(makePNG(), to: out, ext: "webp", quality: .high)
+        let px = try ImageEngine.rgba(ImageEngine.load(out, quality: .high), width: 64, height: 40)
+        XCTAssertGreaterThan(px[0], 245)
+        XCTAssertLessThan(abs(Int(px[3]) - 128), 3)
     }
 }

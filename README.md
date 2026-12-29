@@ -26,9 +26,9 @@ Online converters upload your files to someone else's server, and most Mac conve
 |---|---|
 | **Video** (MP4, MOV, MKV, AVI, WebM, WMV, MTS, and more) | MP4 (H.264, H.265, AV1), MOV (H.264, ProRes 422 HQ), MKV, WebM, AVI, WMV, FLV, M4V, MPEG-2, MPEG-TS, 3GP, animated GIF, audio only, a key frame as JPEG or PNG |
 | **Audio** (MP3, WAV, FLAC, AAC, OGG, Opus, WMA, AIFF, and more) | MP3, M4A (AAC or Apple Lossless), AAC, WAV, AIFF, FLAC, Opus, OGG, WMA, AC3, CAF, MKA, iPhone ringtone |
-| **Image** (camera RAW and SVG included) | PNG, JPEG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG 2000, PSD, OpenEXR, ICO, ICNS, TGA, PBM, KTX2, PDF, and text by OCR |
-| **PDF** | Word, ODT, RTF, HTML, Markdown, text, EPUB, one image per page |
-| **Document** (Word, ODT, RTF, HTML, Markdown, LaTeX, EPUB, Pages, and more) | PDF, Word (DOCX, DOC), ODT, RTF, RTFD, HTML, Markdown, text, EPUB, LaTeX, Typst, reStructuredText, Org, AsciiDoc, MediaWiki, PowerPoint from headings |
+| **Image** (camera RAW and SVG included) | PNG, JPEG, HEIC, AVIF, WebP, TIFF, GIF, BMP, JPEG 2000, PSD, OpenEXR, ICO, ICNS, TGA, PBM, KTX2, PDF, SVG (traced, best for logos and drawings), and text by OCR |
+| **PDF** | Word, ODT, RTF, HTML, Markdown, text, EPUB, one image per page, one PDF per page; several PDFs merged into one |
+| **Document** (Word, ODT, RTF, HTML, Markdown, LaTeX, EPUB, Kindle books, Pages, and more) | PDF, Word (DOCX, DOC), ODT, RTF, RTFD, HTML, Markdown, text, EPUB, LaTeX, Typst, reStructuredText, Org, AsciiDoc, MediaWiki, PowerPoint from headings, Kindle (AZW3, MOBI) |
 | **Slides** (PowerPoint, Keynote, ODP) | PDF, PPTX, PPT, ODP, one image per slide, text |
 | **Spreadsheet and data** (Excel, ODS, Numbers, CSV, JSON, plist) | XLSX, XLS, ODS, CSV, TSV, JSON, YAML, plist, PDF, HTML |
 | **Subtitles** | SRT, WebVTT, ASS, SSA |
@@ -55,14 +55,15 @@ Measured on a 20-second 1080p test clip of 631 MB: 10.3 MB at 720p in H.264, 3.4
 ## Requirements
 
 1. macOS 14 or later, Mac with Apple silicon (built and tested on macOS 27).
-2. For video and audio: [ffmpeg](https://ffmpeg.org). For WebP: cwebp. For EPUB, LaTeX and friends: [pandoc](https://pandoc.org). For slides, old Excel files, ODS, Numbers, Pages and Keynote: [LibreOffice](https://www.libreoffice.org). The app hides the formats whose tool is missing.
+2. Video, audio, WebP, SVG tracing and turning Kindle books into EPUB work out of the box: the tools are inside the app.
+3. Optional, for more formats: [pandoc](https://pandoc.org) (EPUB, LaTeX and friends), [LibreOffice](https://www.libreoffice.org) (slides, old Excel files, ODS, Numbers, Pages, Keynote), [calibre](https://calibre-ebook.com) (writing Kindle AZW3 and MOBI). The app hides the formats whose tool is missing. Books protected by DRM are refused.
 
 ```bash
-brew install ffmpeg webp pandoc
+brew install pandoc
 ```
 
 ```bash
-brew install --cask libreoffice
+brew install --cask libreoffice calibre
 ```
 
 ## Install
@@ -85,7 +86,7 @@ You need Xcode or its command line tools (Swift 6).
 git clone https://github.com/RomainLegeais444/all-converter.git && cd all-converter && ./build.sh
 ```
 
-`build.sh` builds the app, signs it locally and installs it in `~/Applications`.
+Run `outils/construire.sh` once before to put ffmpeg and the other tools inside the app (nothing is installed on your Mac); without it the app uses the Homebrew ones. `build.sh` builds the app, signs it locally and installs it in `~/Applications`.
 
 ## Command line
 
@@ -95,7 +96,7 @@ The same binary converts without the window, which is handy for scripts and auto
 "All Converter.app/Contents/MacOS/AllConverter" --convert video.mov vid.mp4 ~/Desktop compacte --height 720 --mb 10
 ```
 
-List the format ids with `--list-formats`. Video options: `--height`, `--mb`, `--fps`, `--hw`, `--noaudio`.
+To merge PDFs: `--merge <output folder> a.pdf b.pdf`. List the format ids with `--list-formats`. Video options: `--height`, `--mb`, `--fps`, `--hw`, `--noaudio`.
 
 ## Tests
 
@@ -103,8 +104,10 @@ List the format ids with `--list-formats`. Video options: `--height`, `--mb`, `-
 swift test
 ```
 
-16 tests convert real files (ffmpeg, pandoc and LibreOffice included, skipped when the tool is missing).
+21 tests convert real files (ffmpeg, pandoc and LibreOffice included, skipped when the tool is missing).
 
 ## License
 
 MIT, see [LICENSE](LICENSE). Built by [Liberum Studio](https://github.com/RomainLegeais444) with Claude Code.
+
+The app ships separate programs under their own licenses: ffmpeg with x264 and x265, and potrace (GPL), libmobi and LAME (LGPL), SVT-AV1, libvpx, dav1d, Opus and libwebp (BSD). They are built unmodified from the official sources by [`outils/construire.sh`](outils/construire.sh), which lists the exact versions and checksums. License texts are in `Contents/Resources/licences`.

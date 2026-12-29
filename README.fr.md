@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/icone.png" width="128" alt="Icône All Converter">
-</p>
+<img src="docs/presentation.png" alt="Enfin, ça rentre. All Converter met tes fichiers au bon format, sans quitter ton Mac. Photo d'un cube de bois blanc qui devient rond pour entrer dans le trou d'une planche orange.">
 
 <h1 align="center">All Converter</h1>
 

@@ -241,13 +241,15 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: a), before)
     }
 
-    func testPDFSplitUsesNewFolder() throws {
+    @MainActor
+    func testPDFSplitUsesNewFolder() async throws {
         let a = try makePDF("a.pdf", texts: ["un", "deux"])
-        let first = try PDFEngine.split(a, to: dir.appendingPathComponent("a (1).pdf")) { _ in }
-        let second = try PDFEngine.split(a, to: dir.appendingPathComponent("a (1).pdf")) { _ in }
-        XCTAssertNotEqual(first, second)
+        let first = try await Converter.run(job: Job(url: a), format: Formats.pdfPages, quality: .balanced, folder: nil)
+        let second = try await Converter.run(job: Job(url: a), format: Formats.pdfPages, quality: .balanced, folder: nil)
+        XCTAssertEqual([first, second].map(\.lastPathComponent), ["a", "a (1)"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
         XCTAssertEqual(pages(second.appendingPathComponent("page-002.pdf")), ["deux"])
-        XCTAssertThrowsError(try PDFEngine.split(makePDF("s.pdf", texts: ["seul"]), to: dir.appendingPathComponent("s (1).pdf")) { _ in })
+        XCTAssertThrowsError(try PDFEngine.split(makePDF("s.pdf", texts: ["seul"]), in: dir) { _ in })
     }
 
     @MainActor

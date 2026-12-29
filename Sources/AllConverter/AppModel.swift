@@ -207,7 +207,7 @@ enum Converter {
                     try ImageEngine.renderPDF(input, to: output, ext: ext, quality: quality, progress: progress)
                 }.value
             case (.pdf, "page"):
-                return try await Task.detached { try PDFEngine.split(input, to: output, progress: progress) }.value
+                return try await Task.detached { try PDFEngine.split(input, in: destFolder, progress: progress) }.value
             case (_, "vec"):
                 try await Task.detached { try VectorEngine.convert(input, to: output, quality: quality, progress: progress) }.value
             case (.pdf, "doc"), (.document, "doc"), (.pdf, "pan"), (.document, "pan"), (.pdf, "book"), (.document, "book"):

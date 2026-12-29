@@ -26,10 +26,10 @@ enum PDFEngine {
     }
 
     /// Un PDF par page, dans un dossier neuf au nom du document. Renvoie ce dossier.
-    static func split(_ input: URL, to output: URL, progress: (Double) -> Void) throws -> URL {
+    static func split(_ input: URL, in parent: URL, progress: (Double) -> Void) throws -> URL {
         let doc = try open(input)
         guard doc.pageCount > 1 else { throw ConversionError("Ce PDF n'a qu'une page : rien à découper") }
-        let folder = try Paths.newFolder(output.deletingPathExtension())
+        let folder = try Paths.newFolder(parent.appendingPathComponent(input.deletingPathExtension().lastPathComponent))
         do {
             for i in 0..<doc.pageCount {
                 try Task.checkCancellation()
